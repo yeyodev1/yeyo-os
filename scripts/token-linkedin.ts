@@ -1,6 +1,6 @@
 // Obtiene un access token de LinkedIn (dura 60 días) con OAuth en tu navegador.
 // Uso: npm run token:linkedin            → lo guarda en .env
-//      npm run token:linkedin -- --subir → además lo sube como secrets del repo con `gh`
+//      npm run token:linkedin -- --subir → lo sube sin escribirlo en disco como secrets del repo con `gh`
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
@@ -42,7 +42,7 @@ const code = await new Promise<string>((resolve, reject) => {
     server.close();
     resolve(recibido);
   });
-  server.listen(PUERTO, () => {
+  server.listen(PUERTO, "localhost", () => {
     console.log("Abriendo LinkedIn para autorizar…");
     execFileSync("open", [urlAuth.toString()]);
   });
@@ -59,13 +59,13 @@ const resToken = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
     client_secret: clientSecret,
   }),
 });
-if (!resToken.ok) throw new Error(`Token: ${resToken.status} ${await resToken.text()}`);
+if (!resToken.ok) throw new Error(`Token: ${resToken.status}`);
 const { access_token, expires_in } = (await resToken.json()) as { access_token: string; expires_in: number };
 
 const resPerfil = await fetch("https://api.linkedin.com/v2/userinfo", {
   headers: { Authorization: `Bearer ${access_token}` },
 });
-if (!resPerfil.ok) throw new Error(`Perfil: ${resPerfil.status} ${await resPerfil.text()}`);
+if (!resPerfil.ok) throw new Error(`Perfil: ${resPerfil.status}`);
 const { sub, name } = (await resPerfil.json()) as { sub: string; name: string };
 
 const valores = {
@@ -74,20 +74,25 @@ const valores = {
   LINKEDIN_TOKEN_EXPIRA: new Date(Date.now() + expires_in * 1000).toISOString(),
 };
 
-// Actualiza o agrega cada clave en .env sin tocar el resto.
-let env = await readFile(".env", "utf8").catch(() => "");
-for (const [k, v] of Object.entries(valores)) {
-  const linea = `${k}=${v}`;
-  env = new RegExp(`^${k}=.*$`, "m").test(env)
-    ? env.replace(new RegExp(`^${k}=.*$`, "m"), linea)
-    : `${env.trimEnd()}\n${linea}\n`;
-}
-await writeFile(".env", env);
-console.log(`Autorizado como ${name}. Token guardado en .env (vence ${valores.LINKEDIN_TOKEN_EXPIRA.slice(0, 10)}).`);
+if (!access_token || !sub || !Number.isFinite(expires_in) || expires_in <= 0) throw new Error("Respuesta de LinkedIn incompleta");
 
 if (process.argv.includes("--subir")) {
   for (const [k, v] of Object.entries(valores)) {
-    execFileSync("gh", ["secret", "set", k, "--body", v], { stdio: "inherit" });
+    execFileSync("gh", ["secret", "set", k, "--repo", "yeyodev1/yeyo-os"], {
+      input: v,
+      stdio: ["pipe", "inherit", "inherit"],
+    });
   }
-  console.log("Secrets actualizados en GitHub.");
+  console.log(`Secrets actualizados en GitHub para ${name}. Vence ${valores.LINKEDIN_TOKEN_EXPIRA.slice(0, 10)}.`);
+} else {
+  // Actualiza o agrega cada clave en .env sin tocar el resto.
+  let env = await readFile(".env", "utf8").catch(() => "");
+  for (const [k, v] of Object.entries(valores)) {
+    const linea = `${k}=${v}`;
+    env = new RegExp(`^${k}=.*$`, "m").test(env)
+      ? env.replace(new RegExp(`^${k}=.*$`, "m"), linea)
+      : `${env.trimEnd()}\n${linea}\n`;
+  }
+  await writeFile(".env", env, { mode: 0o600 });
+  console.log(`Autorizado como ${name}. Token guardado en .env (vence ${valores.LINKEDIN_TOKEN_EXPIRA.slice(0, 10)}).`);
 }

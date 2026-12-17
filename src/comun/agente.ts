@@ -6,6 +6,9 @@ for (const k of ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]) {
   if (process.env[k] === "") delete process.env[k];
 }
 
+// Si se configura la clave de API, evita que el SDK seleccione la suscripción bloqueada.
+if (process.env.ANTHROPIC_API_KEY) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+
 type Opciones = {
   prompt: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
